@@ -1,0 +1,19 @@
+changelog/34.added.md
+  s_9ea819bf4910e2::t_3cb9f81b03fbfb 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb2987f8f90b0705a17ee514af5c5cc0e4acd88d",
+  "prompts": {},
+  "sessions": {
+    "s_9ea819bf4910e2": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "0353bb23-21c2-437a-984b-0c448da0212e",
+        "model": "auto"
+      },
+      "human_author": "Valentyn Bohdan <Valentyn.Bohdan@vonage.com>"
+    }
+  }
+}
