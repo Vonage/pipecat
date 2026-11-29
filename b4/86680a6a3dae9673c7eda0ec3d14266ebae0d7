@@ -1,0 +1,21 @@
+src/pipecat/transports/vonage/client.py
+  s_9ea819bf4910e2::t_f02ec3abc0570f 104,119,902
+tests/test_vonage_video_connector.py
+  s_9ea819bf4910e2::t_0f74902a7dc785 134,307,696,726
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b486680a6a3dae9673c7eda0ec3d14266ebae0d7",
+  "prompts": {},
+  "sessions": {
+    "s_9ea819bf4910e2": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "0353bb23-21c2-437a-984b-0c448da0212e",
+        "model": "auto"
+      },
+      "human_author": "Valentyn Bohdan <Valentyn.Bohdan@vonage.com>"
+    }
+  }
+}
