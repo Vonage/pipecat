@@ -6,11 +6,13 @@
 
 """Vonage Audio Connector WebSocket serializer for Pipecat."""
 
+import base64
 import json
-from typing import Any
+from enum import StrEnum
+from typing import Any, Literal
 
 from loguru import logger
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from pipecat.audio.dtmf.types import KeypadEntry
 from pipecat.frames.frames import (
@@ -24,6 +26,13 @@ from pipecat.frames.frames import (
 )
 from pipecat.serializers.base_serializer import FrameSerializer
 from pipecat.utils.deprecation import warn_deprecated
+
+
+class VonageAudioTransport(StrEnum):
+    """Audio transport formats supported by Vonage Audio Connector."""
+
+    BINARY = "binary"
+    JSON = "json"
 
 
 class VonageFrameSerializer(FrameSerializer):
@@ -56,6 +65,16 @@ class VonageFrameSerializer(FrameSerializer):
                     Use :attr:`~pipecat.pipeline.worker.PipelineParams.audio_in_sample_rate`
                     instead. Will be removed in 2.0.0.
 
+            audio_transport: Audio transport selected in the Vonage Audio Connector
+                configuration. ``binary`` sends raw PCM bytes. ``json`` sends JSON
+                text messages with base64-encoded PCM in the configured audio field.
+            encoding: Encoding used by the JSON audio transport. Currently only
+                ``base64`` is supported.
+            audio_field: Outbound JSON field name for base64-encoded audio.
+            receive_audio_field: Optional inbound JSON field name for base64-encoded
+                audio. Defaults to ``audio_field``.
+            static_fields: Additional fields to include in every outbound JSON audio
+                message.
             ignore_rtvi_messages: Inherited from base FrameSerializer, defaults to True.
         """
 
@@ -63,6 +82,11 @@ class VonageFrameSerializer(FrameSerializer):
         audio_out_sample_rate: int = 16000
         vonage_sample_rate: int | None = None
         sample_rate: int | None = None
+        audio_transport: VonageAudioTransport = VonageAudioTransport.BINARY
+        encoding: Literal["base64"] = "base64"
+        audio_field: str = "audio"
+        receive_audio_field: str | None = None
+        static_fields: dict[str, Any] = Field(default_factory=dict)
 
         @model_validator(mode="before")
         @classmethod
@@ -97,6 +121,8 @@ class VonageFrameSerializer(FrameSerializer):
         super().__init__(params)
         self._params: VonageFrameSerializer.InputParams = params
 
+        self._receive_audio_field = self._params.receive_audio_field or self._params.audio_field
+
     async def serialize(self, frame: Frame) -> str | bytes | None:
         """Serializes a Pipecat frame to Vonage WebSocket format.
 
@@ -106,7 +132,8 @@ class VonageFrameSerializer(FrameSerializer):
             frame: The Pipecat frame to serialize.
 
         Returns:
-            Serialized data as string (JSON commands) or bytes (audio), or None if the frame isn't handled.
+            Serialized data as string (JSON commands) or bytes (audio), or None if the
+            frame isn't handled.
         """
         if isinstance(frame, InterruptionFrame):
             await self._reset_audio_out()
@@ -118,7 +145,10 @@ class VonageFrameSerializer(FrameSerializer):
             if not data:
                 return None
 
-            # Vonage expects raw binary PCM data (not base64 encoded)
+            if self._params.audio_transport == VonageAudioTransport.JSON:
+                return self._serialize_json_audio(data)
+
+            # By default, Vonage expects raw binary PCM data (not base64 encoded).
             return data
         elif isinstance(frame, (OutputTransportMessageFrame, OutputTransportMessageUrgentFrame)):
             if self.should_ignore_frame(frame):
@@ -144,19 +174,15 @@ class VonageFrameSerializer(FrameSerializer):
         # Check if this is binary audio data
         if isinstance(data, bytes):
             # Binary message = audio data (16-bit linear PCM)
-            audio = await self._resample_audio_in(data)
-            if not audio:
-                return None
-
-            return InputAudioRawFrame(
-                audio=audio,
-                num_channels=1,  # Vonage uses mono audio
-                sample_rate=self._sample_rate,
-            )
+            return await self._deserialize_audio(data)
         else:
             # Text message = JSON event
             try:
                 message = json.loads(data)
+                audio_payload = message.get(self._receive_audio_field)
+                if audio_payload is not None:
+                    return await self._deserialize_json_audio(audio_payload)
+
                 event = message.get("event")
 
                 # Handle different event types
@@ -193,3 +219,35 @@ class VonageFrameSerializer(FrameSerializer):
             except json.JSONDecodeError:
                 logger.warning(f"Failed to parse JSON message from Vonage: {data}")
                 return None
+
+    def _serialize_json_audio(self, data: bytes) -> str:
+        payload = base64.b64encode(data).decode("ascii")
+        message = {
+            **self._params.static_fields,
+            self._params.audio_field: payload,
+        }
+        return json.dumps(message, separators=(",", ":"))
+
+    async def _deserialize_json_audio(self, audio_payload: Any) -> Frame | None:
+        if not isinstance(audio_payload, str):
+            logger.warning(f"Vonage JSON audio field '{self._receive_audio_field}' is not a string")
+            return None
+
+        try:
+            payload = base64.b64decode(audio_payload)
+        except Exception as e:
+            logger.warning(f"Failed to decode Vonage base64 audio payload: {e}")
+            return None
+
+        return await self._deserialize_audio(payload)
+
+    async def _deserialize_audio(self, payload: bytes) -> Frame | None:
+        audio = await self._resample_audio_in(payload)
+        if not audio:
+            return None
+
+        return InputAudioRawFrame(
+            audio=audio,
+            num_channels=1,  # Vonage uses mono audio
+            sample_rate=self._sample_rate,
+        )
