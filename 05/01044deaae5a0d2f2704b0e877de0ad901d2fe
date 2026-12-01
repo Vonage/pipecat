@@ -1,0 +1,20 @@
+src/pipecat/serializers/vonage.py
+  s_9ea819bf4910e2::t_e59e107b9b9867 15,31-37,68-77,85-89,124-125,135-136,148-151,177,182-185,222-252
+  s_9ea819bf4910e2::t_449aca26d70a57 253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0501044deaae5a0d2f2704b0e877de0ad901d2fe",
+  "prompts": {},
+  "sessions": {
+    "s_9ea819bf4910e2": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "0353bb23-21c2-437a-984b-0c448da0212e",
+        "model": "auto"
+      },
+      "human_author": "Valentyn Bohdan <Valentyn.Bohdan@vonage.com>"
+    }
+  }
+}
