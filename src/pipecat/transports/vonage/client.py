@@ -105,6 +105,7 @@ class VonageVideoConnectorTransportParams(TransportParams):
         session_enable_migration: Whether to enable session migration.
         audio_in_auto_subscribe: Whether to automatically subscribe to audio streams.
         audio_in_frame_source: Audio source frames to emit: individual, mixed, or both.
+            Defaults to mixed.
         video_in_auto_subscribe: Whether to automatically subscribe to video streams.
         captions_in_auto_subscribe: Whether to automatically subscribe to captions streams.
         video_in_preferred_width: Preferred width for video input capture.
