@@ -1,38 +1,38 @@
-src/pipecat/transports/vonage/video_connector.py
-  s_c05776ce428cf0::t_e6e3df7aa41b1f 258
-  s_c05776ce428cf0::t_e8084ba63fb159 264
 src/pipecat/transports/vonage/client.py
-  s_c05776ce428cf0::t_8bff95a768a98b 565-566
-  s_c05776ce428cf0::t_8283e25f57d712 1060
-  s_c05776ce428cf0::t_11deeea3805db2 242-243
-  s_c05776ce428cf0::t_3f63e3ed4bdf85 788
-  s_c05776ce428cf0::t_8aafc9ab99d793 1058-1059,1061-1065
-  s_c05776ce428cf0::t_305cdd4a6126d8 591,599-603
-  s_c05776ce428cf0::t_0180a91e33808c 557-564,567-577
-  s_c05776ce428cf0::t_0244dae6966dd5 11
-  s_c05776ce428cf0::t_afc98cc4e96f69 54
-  s_c05776ce428cf0::t_fc42f45a9ce9c6 315-319
+  42ce0181d2875227 11,54,242-243,315-319,557-577,591,599-603,788,1058-1065
+src/pipecat/transports/vonage/video_connector.py
+  42ce0181d2875227 258,264
 tests/test_vonage_video_connector.py
-  s_c05776ce428cf0::t_f417c016a40da9 188
-  s_c05776ce428cf0::t_6193631a78d79c 160-169
-  s_c05776ce428cf0::t_df4809fd96e623 2509-2546
-  s_c05776ce428cf0::t_f6920b9743c22d 11
-  s_c05776ce428cf0::t_85c23625f785a2 679
-  s_c05776ce428cf0::t_bc266efba5b891 1094-1164
+  42ce0181d2875227 11,160-169,188,679,1094-1164,2509-2546
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.6.5",
+  "git_ai_version": "vonage-override-1.0.0",
   "base_commit_sha": "584638253ed6fadad6cda7c5a75b8d9209c71c82",
-  "prompts": {},
-  "sessions": {
-    "s_c05776ce428cf0": {
+  "prompts": {
+    "42ce0181d2875227": {
       "agent_id": {
-        "tool": "kiro",
-        "id": "sess_317369f4-1d9c-4152-af7c-b7f1caaed6c2",
-        "model": "auto"
+        "tool": "kiro-cli",
+        "id": "06718ba3-6ee6-4e79-acd4-8ea07f59722a",
+        "model": "claude-opus-5.5"
       },
-      "human_author": "adidomenico <alessio.didomenico@vonage.com>"
+      "human_author": "adidomenico <alessio.didomenico@vonage.com>",
+      "messages": [
+        {
+          "type": "user",
+          "text": "[vg-ai attribution override: 100% AI]",
+          "timestamp": "2026-12-04T10:35:47.097Z"
+        },
+        {
+          "type": "assistant",
+          "text": "Attribution set via vg-ai attribution override (kiro-cli/claude-opus-5.5).",
+          "timestamp": "2026-12-04T10:35:47.097Z"
+        }
+      ],
+      "total_additions": 169,
+      "total_deletions": 2,
+      "accepted_lines": 169,
+      "overriden_lines": 0
     }
   }
 }
