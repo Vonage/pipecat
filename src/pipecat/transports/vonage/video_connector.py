@@ -255,12 +255,13 @@ class VonageVideoConnectorOutputTransport(BaseOutputTransport):
         await self.set_transport_ready(frame)
 
     async def stop(self, frame: EndFrame) -> None:
-        """Stop the Vonage output transport.
+        """Stop the Vonage output transport once the connector has played its audio.
 
         Args:
             frame: The EndFrame to stop the transport.
         """
         await super().stop(frame)
+        await self._client.wait_for_audio_drained()
         await self._stop_client()
 
     async def cancel(self, frame: CancelFrame) -> None:
