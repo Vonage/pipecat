@@ -8,6 +8,7 @@ import asyncio
 import inspect
 import sys
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -156,6 +157,16 @@ class MockSubscriberSettings:
     video_settings: MockSubscriberVideoSettings | None = None
 
 
+@dataclass(eq=True, frozen=True)
+class MockAudioBufferStats:
+    duration: timedelta = timedelta(0)
+
+
+@dataclass(eq=True, frozen=True)
+class MockMediaBufferStats:
+    audio: MockAudioBufferStats | None = None
+
+
 # Set up the mock module structure
 vonage_video_mock.models.AudioData = MockAudioData
 vonage_video_mock.models.Session = MockSession
@@ -174,6 +185,7 @@ vonage_video_mock.models.SubscriberSettings = MockSubscriberSettings
 vonage_video_mock.models.SubscriberVideoSettings = MockSubscriberVideoSettings
 vonage_video_mock.models.VideoResolution = MockVideoResolution
 vonage_video_mock.models.VideoFrame = MockVideoFrame
+vonage_video_mock.models.MediaBufferStats = MockMediaBufferStats
 
 # Mock the module in sys.modules so imports work
 sys.modules["vonage_video_connector"] = vonage_video_mock
@@ -664,6 +676,7 @@ class TestVonageVideoConnectorTransport:
         assert (
             call_args[1]["on_ready_for_audio_cb"] == self._connect_callbacks.on_ready_for_audio_cb
         )
+        assert call_args[1]["on_media_buffer_drained_cb"] == client._on_media_buffer_drained_cb
         assert call_args[1]["on_stream_received_cb"] == client._on_stream_received_cb
         assert call_args[1]["on_stream_dropped_cb"] == client._on_stream_dropped_cb
 
@@ -1077,6 +1090,77 @@ class TestVonageVideoConnectorTransport:
 
         # Verify the SDK client's clear_media_buffers was called
         self.mock_client_instance.clear_media_buffers.assert_called_once()
+
+    async def _create_audio_out_client(self) -> VonageClient:
+        """A client that writes 16 kHz mono audio and whose connector takes every write."""
+        params = self.VonageVideoConnectorTransportParams(
+            audio_out_enabled=True, audio_out_sample_rate=16000, audio_out_channels=1
+        )
+        client = await self._create_client(params)
+        self.mock_client_instance.add_audio.return_value = True
+        return client
+
+    @staticmethod
+    def _silence(seconds: float) -> OutputAudioRawFrame:
+        return OutputAudioRawFrame(
+            audio=bytes(int(16000 * seconds) * 2), sample_rate=16000, num_channels=1
+        )
+
+    async def _report_media_buffer_drained(
+        self, client: VonageClient, queued_audio: timedelta = timedelta(0)
+    ) -> None:
+        """Call the drain callback from another thread, as the connector does."""
+        stats = MockMediaBufferStats(audio=MockAudioBufferStats(duration=queued_audio))
+        await self._run_in_thread(lambda: client._on_media_buffer_drained_cb(stats))
+        await self._wait_client_async_tasks(client)
+
+    @pytest.mark.asyncio
+    async def test_vonage_client_wait_for_audio_drained_lasts_until_the_audio_has_played(
+        self,
+    ) -> None:
+        """A drain reported before the last write doesn't end the wait before that audio plays."""
+        client = await self._create_audio_out_client()
+
+        await client.write_audio(self._silence(0.2))
+        await self._report_media_buffer_drained(client)
+
+        with patch("pipecat.transports.vonage.client.logger") as logger_mock:
+            await client.wait_for_audio_drained()
+
+        assert time.monotonic() >= client._audio_playout_end
+        logger_mock.warning.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_vonage_client_wait_for_audio_drained_times_out(self) -> None:
+        """The wait gives up when the connector doesn't report the audio buffer drained.
+
+        A drain that still reports queued audio, as the connector sends when its video
+        buffer drains, doesn't count.
+        """
+        client = await self._create_audio_out_client()
+
+        await client.write_audio(self._silence(0.01))
+        await self._report_media_buffer_drained(client, queued_audio=timedelta(milliseconds=500))
+
+        with (
+            patch("pipecat.transports.vonage.client.AUDIO_DRAIN_TIMEOUT", timedelta(seconds=0.1)),
+            patch("pipecat.transports.vonage.client.logger") as logger_mock,
+        ):
+            await asyncio.wait_for(client.wait_for_audio_drained(), timeout=1)
+
+        logger_mock.warning.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_vonage_client_wait_for_audio_drained_after_clearing_media_buffers(
+        self,
+    ) -> None:
+        """Clearing the media buffers leaves no audio to wait for."""
+        client = await self._create_audio_out_client()
+
+        await client.write_audio(self._silence(2))
+        client.clear_media_buffers()
+
+        await asyncio.wait_for(client.wait_for_audio_drained(), timeout=0.5)
 
     @pytest.mark.asyncio
     @patch("pipecat.transports.vonage.client.VIDEO_QUEUE_MAXSIZE", 1)
@@ -2421,6 +2505,44 @@ class TestVonageVideoConnectorTransport:
 
             # Verify clear_media_buffers was called when clear_buffers_on_interruption is True
             clear_buffers_mock.assert_called_once()
+
+    async def _create_audio_out_transport(self) -> VonageVideoConnectorOutputTransport:
+        """An output transport that writes 16 kHz mono audio to a connector that takes every write."""
+        transport = await self._create_output_transport(
+            params=self.VonageVideoConnectorTransportParams(
+                audio_out_enabled=True, audio_out_sample_rate=16000, audio_out_channels=1
+            )
+        )
+        self.mock_client_instance.add_audio.return_value = True
+        return transport
+
+    @pytest.mark.asyncio
+    async def test_vonage_output_transport_stop_waits_for_audio_drained(self) -> None:
+        """On EndFrame the transport disconnects once the connector reports its audio played."""
+        transport = await self._create_audio_out_transport()
+        await transport.write_audio_frame(self._silence(0.1))
+
+        stop_task = asyncio.create_task(transport.stop(EndFrame()))
+        await asyncio.sleep(0.3)
+
+        assert not stop_task.done()
+        self.mock_client_instance.disconnect.assert_not_called()
+
+        await self._report_media_buffer_drained(transport._client)
+        await asyncio.wait_for(stop_task, timeout=1)
+
+        self.mock_client_instance.disconnect.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_vonage_output_transport_cancel_clears_audio_without_waiting(self) -> None:
+        """On CancelFrame the transport clears the connector's buffers and disconnects at once."""
+        transport = await self._create_audio_out_transport()
+        await transport.write_audio_frame(self._silence(2))
+
+        await asyncio.wait_for(transport.cancel(CancelFrame()), timeout=0.5)
+
+        self.mock_client_instance.clear_media_buffers.assert_called_once()
+        self.mock_client_instance.disconnect.assert_called_once()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("transport_type", ["input", "output"])

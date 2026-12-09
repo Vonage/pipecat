@@ -8,6 +8,7 @@
 import asyncio
 import itertools
 import threading
+import time
 from collections.abc import Awaitable, Callable, Coroutine
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -50,6 +51,7 @@ try:
         CaptionsData,
         Connection,
         LoggingSettings,
+        MediaBufferStats,
         Publisher,
         PublisherAudioSettings,
         PublisherSettings,
@@ -237,6 +239,8 @@ PIPECAT_TO_VONAGE_ANALOG_FORMAT_MAP: dict[PipecatImageFormat, VonageImageFormat]
 
 
 VIDEO_CONNECTOR_TIMEOUT: timedelta = timedelta(seconds=30)
+# How long to wait for the connector's drain callback once the written audio is due to end.
+AUDIO_DRAIN_TIMEOUT: timedelta = timedelta(seconds=2)
 DEFAULT_SAMPLE_RATE: int = 48000
 
 AUDIO_QUEUE_MAXSIZE: int = 500
@@ -307,6 +311,11 @@ class VonageClient:
 
         self._publisher: Publisher | None = None
         self._session = Session(id=session_id)
+
+        self._audio_drained = asyncio.Event()
+        self._audio_drained.set()
+        # time.monotonic() at which the audio written to the connector is due to end
+        self._audio_playout_end: float = 0.0
 
         # Session-level mixed audio gets its own resampler
         self._resampler = create_stream_resampler()
@@ -545,6 +554,27 @@ class VonageClient:
         if self._video_queue:
             self._clear_queue(self._video_queue)
         self._client.clear_media_buffers()
+        self._audio_playout_end = 0.0
+        self._audio_drained.set()
+
+    async def wait_for_audio_drained(self) -> None:
+        """Wait until the connector has played the audio written to it.
+
+        The connector plays the audio it holds in real time. This sleeps until the
+        written audio is due to end, then waits for the connector to report its
+        audio buffer drained, for at most ``AUDIO_DRAIN_TIMEOUT``. Sleeping first keeps
+        a drain callback that was in flight during the last write from ending the wait.
+        """
+        remaining = self._audio_playout_end - time.monotonic()
+        if remaining > 0:
+            logger.debug(f"Waiting {remaining:.2f}s for queued audio to play in {self._session_id}")
+            await asyncio.sleep(remaining)
+        try:
+            await asyncio.wait_for(
+                self._audio_drained.wait(), timeout=AUDIO_DRAIN_TIMEOUT.total_seconds()
+            )
+        except TimeoutError:
+            logger.warning(f"Audio buffer of {self._session_id} did not drain in time")
 
     async def write_audio(self, audio_frame: OutputAudioRawFrame) -> bool:
         """Write audio data to the Vonage session.
@@ -558,7 +588,7 @@ class VonageClient:
         )
         proc_audio_frame = await self._process_audio_if_needed(audio_frame, target_audio_props)
 
-        return self._client.add_audio(
+        written = self._client.add_audio(
             AudioData(
                 sample_buffer=memoryview(proc_audio_frame.audio).cast("h"),
                 number_of_frames=proc_audio_frame.num_frames,
@@ -566,6 +596,11 @@ class VonageClient:
                 sample_rate=self._audio_out_sample_rate,
             )
         )
+        if written:
+            duration = proc_audio_frame.num_frames / self._audio_out_sample_rate
+            self._audio_playout_end = max(time.monotonic(), self._audio_playout_end) + duration
+            self._audio_drained.clear()
+        return written
 
     async def subscribe_to_stream(self, stream_id: str, params: SubscribeSettings) -> None:
         """Subscribe to a participant's stream.
@@ -750,6 +785,7 @@ class VonageClient:
                 on_stream_received_cb=self._on_stream_received_cb,
                 on_stream_dropped_cb=self._on_stream_dropped_cb,
                 on_ready_for_audio_cb=audio_ready_cb,
+                on_media_buffer_drained_cb=self._on_media_buffer_drained_cb,
                 **session_audio_kwargs,
             ):
                 logger.error(f"Could not connect to {self._session_id}")
@@ -1016,6 +1052,14 @@ class VonageClient:
             logger.info(f"Session connected {session.id}")
             self._session = session
             self._sdk_publish()
+
+        self._sdk_event_cb_to_loop(async_cb())
+
+    def _on_media_buffer_drained_cb(self, stats: MediaBufferStats) -> None:
+        async def async_cb() -> None:
+            # The connector calls this for video drains too, passing the audio it still holds.
+            if stats.audio is None or stats.audio.duration == timedelta(0):
+                self._audio_drained.set()
 
         self._sdk_event_cb_to_loop(async_cb())
 
