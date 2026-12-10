@@ -1,0 +1,16 @@
+src/pipecat/transports/vonage/client.py
+  h_8fa789ed9e2072 104,120,906
+tests/test_vonage_video_connector.py
+  h_8fa789ed9e2072 134,307,696,726
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "975ed71f1be7e1a91e68b79522156a74349909f3",
+  "prompts": {},
+  "humans": {
+    "h_8fa789ed9e2072": {
+      "author": "Valentyn Bohdan <Valentyn.Bohdan@vonage.com>"
+    }
+  }
+}
