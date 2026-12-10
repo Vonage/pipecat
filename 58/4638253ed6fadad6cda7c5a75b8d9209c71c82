@@ -1,0 +1,38 @@
+src/pipecat/transports/vonage/client.py
+  42ce0181d2875227 11,54,242-243,315-319,557-577,591,599-603,788,1058-1065
+src/pipecat/transports/vonage/video_connector.py
+  42ce0181d2875227 258,264
+tests/test_vonage_video_connector.py
+  42ce0181d2875227 11,160-169,188,679,1094-1164,2509-2546
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "vonage-override-1.0.0",
+  "base_commit_sha": "584638253ed6fadad6cda7c5a75b8d9209c71c82",
+  "prompts": {
+    "42ce0181d2875227": {
+      "agent_id": {
+        "tool": "kiro-cli",
+        "id": "06718ba3-6ee6-4e79-acd4-8ea07f59722a",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "adidomenico <alessio.didomenico@vonage.com>",
+      "messages": [
+        {
+          "type": "user",
+          "text": "[vg-ai attribution override: 100% AI]",
+          "timestamp": "2026-12-04T10:35:47.097Z"
+        },
+        {
+          "type": "assistant",
+          "text": "Attribution set via vg-ai attribution override (kiro-cli/claude-opus-5.5).",
+          "timestamp": "2026-12-04T10:35:47.097Z"
+        }
+      ],
+      "total_additions": 169,
+      "total_deletions": 2,
+      "accepted_lines": 169,
+      "overriden_lines": 0
+    }
+  }
+}
